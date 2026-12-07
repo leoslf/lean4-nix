@@ -11,6 +11,7 @@
   callPackage,
   makeWrapper,
   writeShellApplication,
+  writeShellScript,
   autoPatchelfHook,
   ...
 }: let
@@ -69,6 +70,13 @@ in rec {
         else lld
       )
     ];
+    clang-no-nostdinc = writeShellScript "clang" ''
+      args=()
+      for a in "$@"; do
+        [ "$a" = "-nostdinc" ] || args+=("$a")
+      done
+      exec ${clang}/bin/clang "''${args[@]}"
+    '';
     lean-all = mkDerivation {
       inherit version;
       name = "lean";
@@ -78,7 +86,19 @@ in rec {
       installPhase = ''
         mkdir -p $out/
         rm -f bin/{clang,ld.lld,llvm-ar}
-        ln -s ${clang}/bin/clang bin/
+        ${
+          if stdenv.isDarwin
+          then ''
+            # Lake compiles with `-nostdinc`, but since v4.36.0 `lean.h`
+            # includes `<math.h>`, which on darwin only comes from the SDK
+            # headers that the nix clang wrapper adds via `-idirafter`
+            # (`-nostdinc` disables them). Drop the flag.
+            ln -s ${clang-no-nostdinc} bin/clang
+          ''
+          else ''
+            ln -s ${clang}/bin/clang bin/
+          ''
+        }
 
         # Replace includes
         rm -r include/clang
